@@ -272,7 +272,7 @@ export function normalizeProduct(raw: any): any {
   const variantsList = Array.isArray(base.variants) ? base.variants : [];
   const hasVariants = variantsList.length > 0;
   const variantStockTotal = hasVariants 
-    ? variantsList.reduce((sum: number, v: any) => sum + (v?.in_stock === false ? 0 : Math.max(0, Number(v?.stock) || 0)), 0)
+    ? variantsList.reduce((sum: number, v: any) => sum + (Number(v?.stock) || 0), 0)
     : null;
 
   let rawStock = 50;
@@ -318,140 +318,6 @@ export function normalizeProduct(raw: any): any {
 }
 
 /**
- * Check if a single variant object is available for purchase
- */
-export function isVariantAvailable(variant: any): boolean {
-  if (!variant) return false;
-  if (variant.in_stock === false) return false;
-  return (Number(variant.stock) || 0) > 0;
-}
-
-/**
- * Find the matching variant object for a given (color, size) pair
- */
-export function findVariant(product: any, color?: string | null, size?: string | null): any | null {
-  if (!product || !Array.isArray(product.variants) || product.variants.length === 0) return null;
-  const targetColor = color ? String(color).trim().toLowerCase() : '';
-  const targetSize = size ? String(size).trim().toLowerCase() : '';
-
-  return (
-    product.variants.find((v: any) => {
-      const vColor = v?.color ? String(v.color).trim().toLowerCase() : '';
-      const vSize = v?.size ? String(v.size).trim().toLowerCase() : '';
-      const sizeMatch = !targetSize || !vSize || vSize === targetSize;
-      const colorMatch = !targetColor || targetColor === 'none' || !vColor || vColor === targetColor;
-      return sizeMatch && colorMatch;
-    }) || null
-  );
-}
-
-/**
- * Check if a specific (color, size) combination is in stock.
- * Falls back cleanly to product-level stock when no variant matrix exists.
- */
-export function isColorSizeInStock(product: any, color?: string | null, size?: string | null): boolean {
-  if (!product) return false;
-  if (product.status === 'draft' || product.status === 'archived') return false;
-
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  if (variants.length === 0) {
-    return isProductInStock(product);
-  }
-
-  const matched = findVariant(product, color, size);
-  if (matched) {
-    return isVariantAvailable(matched);
-  }
-
-  // If variants exist for this product but this exact (color, size) row isn't found,
-  // check if the product has any variant matching either color or size to avoid false positives
-  const targetColor = color ? String(color).trim().toLowerCase() : '';
-  const targetSize = size ? String(size).trim().toLowerCase() : '';
-  if (targetColor && targetSize) {
-    return false;
-  }
-
-  return variants.some(isVariantAvailable);
-}
-
-/**
- * Returns true if ALL sizes of a given color are out of stock
- */
-export function isColorCompletelyOutOfStock(product: any, color: string): boolean {
-  if (!product || !color) return false;
-  if (product.status === 'draft' || product.status === 'archived') return true;
-
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  if (variants.length === 0) {
-    return !isProductInStock(product);
-  }
-
-  const targetColor = String(color).trim().toLowerCase();
-  const colorVariants = variants.filter(
-    (v: any) => v?.color && String(v.color).trim().toLowerCase() === targetColor
-  );
-
-  if (colorVariants.length === 0) {
-    return !isProductInStock(product);
-  }
-
-  return !colorVariants.some(isVariantAvailable);
-}
-
-/**
- * Returns the list of colors where a given size is currently in stock
- */
-export function getAvailableColorsForSize(product: any, size?: string | null): string[] {
-  if (!product || !size || !Array.isArray(product.colors)) return [];
-  return product.colors.filter((col: string) => isColorSizeInStock(product, col, size));
-}
-
-/**
- * Finds the first in-stock (color, size) combination for safe initial selection & Quick Add
- */
-export function getFirstAvailableVariant(product: any): {
-  color: string | null;
-  size: string | null;
-  variant: any | null;
-} {
-  if (!product) return { color: null, size: null, variant: null };
-
-  const colors: string[] = Array.isArray(product.colors) ? product.colors : [];
-  const sizes: string[] = Array.isArray(product.sizes) ? product.sizes : [];
-  const variants: any[] = Array.isArray(product.variants) ? product.variants : [];
-
-  if (variants.length > 0) {
-    // Respect visual order of colors & sizes
-    if (colors.length > 0 && sizes.length > 0) {
-      for (const col of colors) {
-        for (const sz of sizes) {
-          const v = findVariant(product, col, sz);
-          if (v && isVariantAvailable(v)) {
-            return { color: col, size: sz, variant: v };
-          }
-        }
-      }
-    }
-
-    // Fallback: any available variant in the array
-    const firstAvail = variants.find(isVariantAvailable);
-    if (firstAvail) {
-      return {
-        color: firstAvail.color || colors[0] || null,
-        size: firstAvail.size || sizes[0] || null,
-        variant: firstAvail,
-      };
-    }
-  }
-
-  return {
-    color: colors[0] || null,
-    size: sizes[0] || null,
-    variant: null,
-  };
-}
-
-/**
  * Universal Single-Source-Of-Truth Stock Status Checker
  */
 export function isProductInStock(product: any, selectedVariant?: any): boolean {
@@ -460,12 +326,13 @@ export function isProductInStock(product: any, selectedVariant?: any): boolean {
 
   // 1. If a specific variant is selected
   if (selectedVariant) {
-    return isVariantAvailable(selectedVariant);
+    return (Number(selectedVariant.stock) || 0) > 0;
   }
 
-  // 2. If product has variants, variants are the authoritative source of truth
+  // 2. If product has variants
   if (Array.isArray(product.variants) && product.variants.length > 0) {
-    return product.variants.some(isVariantAvailable);
+    const hasAnyVariantStock = product.variants.some((v: any) => (Number(v?.stock) || 0) > 0);
+    if (hasAnyVariantStock) return true;
   }
 
   // 3. Check inventory if attached

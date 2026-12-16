@@ -15,18 +15,7 @@ import { trackViewContent, trackAddToCart } from '../lib/tracking';
 import { ProductCard } from '../components/shop/ProductCard';
 import ProductDetailSkeleton from '@/components/skeletons/storefront/ProductDetailSkeleton';
 import { supabase } from '../lib/supabase';
-import {
-  extractProductImages,
-  DEFAULT_PRODUCT_FALLBACK,
-  cleanImageUrl,
-  isProductInStock,
-  parseProductFeatures,
-  findVariant,
-  isColorSizeInStock,
-  isColorCompletelyOutOfStock,
-  getAvailableColorsForSize,
-  getFirstAvailableVariant,
-} from '../lib/productMedia';
+import { extractProductImages, DEFAULT_PRODUCT_FALLBACK, cleanImageUrl, isProductInStock, parseProductFeatures } from '../lib/productMedia';
 import { subscribeToProductUpdates } from '../lib/productSync';
 
 export default function ProductDetailView() {
@@ -383,9 +372,8 @@ export default function ProductDetailView() {
 
         if (prod) {
           setProduct(prod);
-          const firstAvail = getFirstAvailableVariant(prod);
-          setSelectedSize(firstAvail.size || prod?.sizes?.[0] || null);
-          setSelectedColor(firstAvail.color || prod?.colors?.[0] || null);
+          setSelectedSize(prod?.sizes?.[0] || null);
+          setSelectedColor(prod?.colors?.[0] || null);
           // Strictly fire ViewContent ONCE per product page visit
           const prodKey = String(prod?.id || slug || '').trim().toLowerCase();
           if (prodKey && hasTrackedViewContentRef.current !== prodKey) {
@@ -459,19 +447,16 @@ export default function ProductDetailView() {
   const longDesc = product.description || product.long_description || product.longDescription || '';
 
   const hasVariants = Array.isArray(product.variants) && product.variants.length > 0;
-  const selectedVariant = hasVariants
-    ? findVariant(product, selectedColor, selectedSize)
+  const selectedVariant = hasVariants && selectedSize
+    ? product.variants.find(v => {
+        const sizeMatch = String(v.size).trim().toLowerCase() === String(selectedSize).trim().toLowerCase();
+        const colorMatch = !selectedColor || String(v.color).trim().toLowerCase() === String(selectedColor).trim().toLowerCase();
+        return sizeMatch && colorMatch;
+      })
     : null;
 
-  const inStock = hasVariants
-    ? isColorSizeInStock(product, selectedColor, selectedSize)
-    : isProductInStock(product, selectedVariant);
-  const isVariantOutOfStock = hasVariants && (selectedSize || selectedColor) ? !inStock : !inStock;
-  const alternativeColorsForSelectedSize = selectedSize
-    ? getAvailableColorsForSize(product, selectedSize).filter(
-        (c) => String(c).trim().toLowerCase() !== String(selectedColor || '').trim().toLowerCase()
-      )
-    : [];
+  const inStock = isProductInStock(product, selectedVariant);
+  const isVariantOutOfStock = hasVariants && selectedSize ? !isProductInStock(product, selectedVariant) : !inStock;
   const discount = originalPrice && originalPrice > product.price 
     ? Math.round(((originalPrice - product.price) / originalPrice) * 100)
     : null;
@@ -784,46 +769,24 @@ export default function ProductDetailView() {
             {/* Color Selector */}
             {product.colors?.length > 0 && (
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <p className="font-serif font-bold text-[11px] uppercase tracking-wider text-[#1C1613]">
-                    Select Color{selectedColor ? `: ${selectedColor}` : ''}
-                  </p>
-                </div>
+                <p className="font-serif font-bold text-[11px] uppercase tracking-wider text-[#1C1613] mb-1.5">
+                  Select Color
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {product.colors.map((color) => {
                     const isSelected = selectedColor === color;
-                    const colorAllOut = hasVariants && isColorCompletelyOutOfStock(product, color);
-                    const colorOutForSelectedSize = hasVariants && selectedSize
-                      ? !isColorSizeInStock(product, color, selectedSize)
-                      : colorAllOut;
-
                     return (
                       <button
                         type="button"
                         key={color}
                         onClick={() => handleSelectColor(color)}
-                        className={`relative max-w-full px-3 py-1.5 rounded-lg font-bold text-xs text-left transition-all duration-150 border whitespace-normal break-words leading-snug cursor-pointer flex items-center gap-1.5 ${
+                        className={`max-w-full px-3 py-1.5 rounded-lg font-bold text-xs text-left transition-all duration-150 border whitespace-normal break-words leading-snug cursor-pointer ${
                           isSelected
-                            ? colorOutForSelectedSize
-                              ? 'border-red-600 bg-red-50 text-red-700 shadow-xs'
-                              : 'border-[#1C1613] bg-[#1C1613] text-white shadow-xs'
-                            : colorOutForSelectedSize
-                            ? 'border-red-200/80 bg-red-50/40 text-gray-500 hover:border-red-300'
+                            ? 'border-[#1C1613] bg-[#1C1613] text-white shadow-xs'
                             : 'border-[#E9E2D2] bg-white text-[#1C1613] hover:border-[#1C1613]/50'
                         }`}
                       >
-                        <span className={colorOutForSelectedSize ? 'line-through decoration-red-500/80' : ''}>
-                          {color}
-                        </span>
-                        {colorAllOut ? (
-                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-red-100 text-red-700">
-                            Out
-                          </span>
-                        ) : colorOutForSelectedSize ? (
-                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-red-100/90 text-red-700">
-                            Out in {selectedSize}
-                          </span>
-                        ) : null}
+                        {color}
                       </button>
                     );
                   })}
@@ -836,7 +799,7 @@ export default function ProductDetailView() {
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <p className="font-serif font-bold text-[11px] uppercase tracking-wider text-[#1C1613]">
-                    Select Size{selectedSize ? `: ${selectedSize}` : ''}
+                    Select Size
                   </p>
                   {hasValidSizeChart && (
                     <button
@@ -853,10 +816,6 @@ export default function ProductDetailView() {
                 <div className="flex flex-wrap gap-2">
                   {product.sizes.map((size) => {
                     const isSelected = selectedSize === size;
-                    const sizeInStockForColor = hasVariants
-                      ? isColorSizeInStock(product, selectedColor, size)
-                      : inStock;
-
                     return (
                       <button
                         type="button"
@@ -865,61 +824,17 @@ export default function ProductDetailView() {
                           setSelectedSize(size);
                           setSizeError(false);
                         }}
-                        title={
-                          !sizeInStockForColor
-                            ? `${selectedColor ? `${selectedColor} — ` : ''}Size ${size} is Stock Out`
-                            : `Select size ${size}`
-                        }
-                        className={`relative min-w-[44px] sm:min-w-[48px] h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg font-black text-xs uppercase transition-all duration-150 border cursor-pointer flex items-center justify-center gap-1 ${
+                        className={`min-w-[42px] sm:min-w-[46px] h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg font-black text-xs uppercase transition-all duration-150 border cursor-pointer ${
                           isSelected
-                            ? sizeInStockForColor
-                              ? 'border-[#1C1613] bg-[#1C1613] text-white shadow-xs scale-105'
-                              : 'border-red-600 bg-red-50 text-red-700 shadow-xs'
-                            : sizeInStockForColor
-                            ? 'border-[#E9E2D2] bg-white text-[#1C1613] hover:border-[#1C1613]/50'
-                            : 'border-red-200/80 bg-gray-50 text-gray-400 hover:border-red-300'
+                            ? 'border-[#1C1613] bg-[#1C1613] text-white shadow-xs scale-105'
+                            : 'border-[#E9E2D2] bg-white text-[#1C1613] hover:border-[#1C1613]/50'
                         }`}
                       >
-                        <span className={!sizeInStockForColor ? 'line-through decoration-red-500/80' : ''}>
-                          {size}
-                        </span>
-                        {!sizeInStockForColor && (
-                          <span className="text-[8px] font-black uppercase text-red-600 bg-red-100 px-1 py-0.2 rounded">
-                            Out
-                          </span>
-                        )}
+                        {size}
                       </button>
                     );
                   })}
                 </div>
-
-                {/* Variant Stock Out Contextual Notice & Quick Switch */}
-                {!inStock && (
-                  <div className="mt-2 p-2.5 rounded-xl bg-red-50/90 border border-red-200/80 text-xs text-red-800 space-y-1.5">
-                    <p className="font-bold leading-snug">
-                      {selectedColor && selectedSize
-                        ? `${selectedColor} — Size ${selectedSize} is currently Stock Out.`
-                        : 'This option is currently Stock Out.'}
-                    </p>
-                    {alternativeColorsForSelectedSize.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-medium text-red-700">
-                          Size {selectedSize} is in stock in:
-                        </span>
-                        {alternativeColorsForSelectedSize.map((altColor) => (
-                          <button
-                            key={altColor}
-                            type="button"
-                            onClick={() => handleSelectColor(altColor)}
-                            className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-white text-[#1C1613] border border-red-200 hover:border-[#1C1613] transition-colors cursor-pointer"
-                          >
-                            {altColor}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
 
                 <AnimatePresence>
                   {sizeError && (

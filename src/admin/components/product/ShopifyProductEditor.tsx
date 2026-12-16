@@ -98,13 +98,9 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
   const [generalImages, setGeneralImages] = useState<string[]>([]);
   const [primaryImage, setPrimaryImage] = useState('');
 
-  // 5. Sizes & Per-Color×Size Variant Stock Matrix
+  // 5. Sizes
   const [sizes, setSizes] = useState<string[]>(['Free Size']);
-  const [variantStockMap, setVariantStockMap] = useState<Record<string, { stock: number; in_stock: boolean }>>({});
   const [customSizeInput, setCustomSizeInput] = useState('');
-
-  const getVariantKey = (col: string, sz: string) =>
-    `${String(col || '').trim().toLowerCase()}__${String(sz || '').trim().toLowerCase()}`;
   const [sizeGuide, setSizeGuide] = useState(defaultSizeGuide);
   const [sizeChartImageUrl, setSizeChartImageUrl] = useState('');
   const [showSizeChart, setShowSizeChart] = useState<boolean>(false);
@@ -220,39 +216,6 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
 
       setSizes(normalizedInitialSizes.length > 0 ? normalizedInitialSizes : ['Free Size']);
 
-      // Initialize per-Color × Size variant stock map from existing variants
-      const initialVariantMap: Record<string, { stock: number; in_stock: boolean }> = {};
-      const activeCols = loadedColors.length > 0 ? loadedColors : ['Black'];
-      const activeSzs = normalizedInitialSizes.length > 0 ? normalizedInitialSizes : ['Free Size'];
-      const defaultPerVariantStock = Math.max(
-        1,
-        Math.floor((Number(initialProduct.stock) || 50) / Math.max(1, activeCols.length * activeSzs.length))
-      );
-
-      if (Array.isArray(initialProduct.variants) && initialProduct.variants.length > 0) {
-        initialProduct.variants.forEach((v: any) => {
-          if (!v) return;
-          const k = getVariantKey(v.color || activeCols[0], v.size || activeSzs[0]);
-          const parsedStock = Math.max(0, Number(v.stock) || 0);
-          const isAvail = v.in_stock !== false && parsedStock > 0;
-          initialVariantMap[k] = {
-            stock: isAvail ? parsedStock : 0,
-            in_stock: isAvail,
-          };
-        });
-      }
-
-      // Ensure every active (color, size) pair has an entry
-      activeCols.forEach((col) => {
-        activeSzs.forEach((sz) => {
-          const k = getVariantKey(col, sz);
-          if (!initialVariantMap[k]) {
-            initialVariantMap[k] = { stock: defaultPerVariantStock, in_stock: true };
-          }
-        });
-      });
-      setVariantStockMap(initialVariantMap);
-
       setSizeGuide(initialProduct.size_guide || defaultSizeGuide);
       const rawChartImg = initialProduct.size_guide?.image_url || initialProduct.size_chart_image || '';
       setSizeChartImageUrl(rawChartImg);
@@ -288,12 +251,6 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
       setColors(['Black']);
       setColorGalleries({ 'Black': [] });
       setSizes(['Free Size', 'M', 'L', 'XL']);
-      setVariantStockMap({
-        [getVariantKey('Black', 'Free Size')]: { stock: 15, in_stock: true },
-        [getVariantKey('Black', 'M')]: { stock: 15, in_stock: true },
-        [getVariantKey('Black', 'L')]: { stock: 10, in_stock: true },
-        [getVariantKey('Black', 'XL')]: { stock: 10, in_stock: true },
-      });
       setShowSizeChart(false);
       setSizeChartImageUrl('');
       setFeatures([]);
@@ -305,91 +262,6 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
     if (isSlugAuto || !slug) {
       setSlug(generateSlug(val));
     }
-  };
-
-  // Sync variantStockMap whenever colors or sizes change, preserving existing variant stock/status
-  useEffect(() => {
-    const activeCols = colors.length > 0 ? colors : ['Black'];
-    const activeSzs = sizes.length > 0 ? sizes : ['Free Size'];
-    setVariantStockMap((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      activeCols.forEach((col) => {
-        activeSzs.forEach((sz) => {
-          const k = getVariantKey(col, sz);
-          if (!next[k]) {
-            next[k] = { stock: 10, in_stock: true };
-            changed = true;
-          }
-        });
-      });
-      return changed ? next : prev;
-    });
-  }, [colors, sizes]);
-
-  const recalcTotalStock = (nextMap: Record<string, { stock: number; in_stock: boolean }>) => {
-    const activeCols = colors.length > 0 ? colors : ['Black'];
-    const activeSzs = sizes.length > 0 ? sizes : ['Free Size'];
-    let sum = 0;
-    activeCols.forEach((col) => {
-      activeSzs.forEach((sz) => {
-        const entry = nextMap[getVariantKey(col, sz)];
-        if (entry && entry.in_stock) {
-          sum += Math.max(0, Number(entry.stock) || 0);
-        }
-      });
-    });
-    setStockQuantity(sum);
-  };
-
-  const handleToggleVariantStock = (col: string, sz: string) => {
-    const k = getVariantKey(col, sz);
-    setVariantStockMap((prev) => {
-      const current = prev[k] || { stock: 10, in_stock: true };
-      const nextInStock = !current.in_stock;
-      const next = {
-        ...prev,
-        [k]: {
-          in_stock: nextInStock,
-          stock: nextInStock ? Math.max(1, current.stock || 10) : 0,
-        },
-      };
-      recalcTotalStock(next);
-      return next;
-    });
-  };
-
-  const handleVariantQtyChange = (col: string, sz: string, rawVal: string) => {
-    const k = getVariantKey(col, sz);
-    const parsed = Math.max(0, parseInt(rawVal || '0', 10) || 0);
-    setVariantStockMap((prev) => {
-      const next = {
-        ...prev,
-        [k]: {
-          stock: parsed,
-          in_stock: parsed > 0,
-        },
-      };
-      recalcTotalStock(next);
-      return next;
-    });
-  };
-
-  const handleSetColorAllStock = (col: string, inStockFlag: boolean) => {
-    const activeSzs = sizes.length > 0 ? sizes : ['Free Size'];
-    setVariantStockMap((prev) => {
-      const next = { ...prev };
-      activeSzs.forEach((sz) => {
-        const k = getVariantKey(col, sz);
-        const existingStock = prev[k]?.stock || 10;
-        next[k] = {
-          in_stock: inStockFlag,
-          stock: inStockFlag ? Math.max(1, existingStock) : 0,
-        };
-      });
-      recalcTotalStock(next);
-      return next;
-    });
   };
 
   // Helper: check if a size is selected (case-insensitive & whitespace normalized)
@@ -571,21 +443,11 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
     const normalizedFinalSizes = Array.from(new Set(sizes.map(s => String(s).trim()).filter(Boolean)));
     const finalSizes = normalizedFinalSizes.length > 0 ? normalizedFinalSizes : ['Free Size'];
 
-    // Generate comprehensive variant matrix respecting exact per-Color × Size stock & availability
-    const activeColorsForSave = colors.length > 0 ? colors : ['Black'];
-    const defaultFallbackStock = Math.max(
-      1,
-      Math.floor((Number(stockQuantity) || 50) / Math.max(1, activeColorsForSave.length * finalSizes.length))
-    );
-    const generatedVariants: any[] = [];
-    activeColorsForSave.forEach(col => {
+    // Generate comprehensive variant matrix
+    const generatedVariants = [];
+    colors.forEach(col => {
       const colPrimaryImg = colorGalleries[col]?.[0] || resolvedPrimaryImage;
       finalSizes.forEach(sz => {
-        const entry = variantStockMap[getVariantKey(col, sz)];
-        const vStock = entry !== undefined
-          ? (entry.in_stock ? Math.max(0, Number(entry.stock) || 0) : 0)
-          : defaultFallbackStock;
-        const vInStock = entry !== undefined ? (entry.in_stock && vStock > 0) : vStock > 0;
         generatedVariants.push({
           id: `${finalSlug}-${col}-${sz}`,
           color: col,
@@ -593,17 +455,12 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
           sku: `${finalSlug.toUpperCase()}-${col.slice(0, 3).toUpperCase()}-${sz}`,
           price: Number(price) || 0,
           original_price: compareAtPrice ? Number(compareAtPrice) : null,
-          stock: vStock,
+          stock: Math.max(1, Math.floor((Number(stockQuantity) || 50) / Math.max(1, colors.length * finalSizes.length))),
           image_url: colPrimaryImg,
-          in_stock: vInStock
+          in_stock: true
         });
       });
     });
-
-    const computedTotalStock = generatedVariants.reduce(
-      (sum, v) => sum + (v.in_stock ? Math.max(0, Number(v.stock) || 0) : 0),
-      0
-    );
 
     const payload = {
       name: title.trim(),
@@ -612,9 +469,7 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
       price: Number(price) || 0,
       original_price: compareAtPrice ? Number(compareAtPrice) : null,
       cost_per_item: costPerItem ? Number(costPerItem) : null,
-      stock: generatedVariants.length > 0
-        ? computedTotalStock
-        : (stockQuantity !== '' && stockQuantity !== null && stockQuantity !== undefined ? Number(stockQuantity) : 0),
+      stock: stockQuantity !== '' && stockQuantity !== null && stockQuantity !== undefined ? Number(stockQuantity) : 0,
       sku: sku || `PM-${finalSlug.toUpperCase().slice(0, 8)}`,
       barcode: barcode || null,
       badge: badge || null,
@@ -649,7 +504,7 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
       // Status & Settings
       in_stock: finalStatus === 'active' && (
         generatedVariants.length > 0
-          ? generatedVariants.some(v => v.in_stock !== false && (Number(v.stock) || 0) > 0)
+          ? generatedVariants.some(v => (Number(v.stock) || 0) > 0)
           : (stockQuantity !== '' && stockQuantity !== null && stockQuantity !== undefined ? Number(stockQuantity) > 0 : false)
       ),
       status: finalStatus,
@@ -1172,170 +1027,6 @@ export const ShopifyProductEditor: React.FC<ShopifyProductEditorProps> = ({
               />
             </div>
           </div>
-
-          {/* Card 5B: Color × Size Stock & Availability Matrix */}
-          {(colors.length > 0 && sizes.length > 0) && (() => {
-            const activeCols = colors.length > 0 ? colors : ['Black'];
-            const activeSzs = sizes.length > 0 ? sizes : ['Free Size'];
-            let inStockCount = 0;
-            let outStockCount = 0;
-            let matrixTotalQty = 0;
-
-            activeCols.forEach((col) => {
-              activeSzs.forEach((sz) => {
-                const entry = variantStockMap[getVariantKey(col, sz)] || { stock: 10, in_stock: true };
-                if (entry.in_stock && entry.stock > 0) {
-                  inStockCount++;
-                  matrixTotalQty += entry.stock;
-                } else {
-                  outStockCount++;
-                }
-              });
-            });
-
-            return (
-              <div className="bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5 sm:gap-2">
-                      <Layers size={15} className="text-brand shrink-0" />
-                      <span>Color × Size Stock Control</span>
-                    </h2>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Mark any specific Color + Size as Stock Out without affecting other colors.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                      {inStockCount} In Stock
-                    </span>
-                    {outStockCount > 0 && (
-                      <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
-                        {outStockCount} Stock Out
-                      </span>
-                    )}
-                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-muted text-foreground border border-border">
-                      Total: {matrixTotalQty}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {activeCols.map((col) => {
-                    const colThumb = colorGalleries[col]?.[0] || mainProductImage || '';
-                    const colInStockCount = activeSzs.filter((sz) => {
-                      const e = variantStockMap[getVariantKey(col, sz)] || { stock: 10, in_stock: true };
-                      return e.in_stock && e.stock > 0;
-                    }).length;
-
-                    return (
-                      <div
-                        key={col}
-                        className="rounded-xl border border-border/80 bg-muted/20 p-3 sm:p-3.5 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {colThumb ? (
-                              <img
-                                src={colThumb}
-                                alt={col}
-                                className="w-8 h-8 rounded-lg object-cover border border-border shrink-0 bg-background"
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded-lg bg-muted border border-border flex items-center justify-center shrink-0">
-                                <Palette size={13} className="text-muted-foreground" />
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="text-xs sm:text-sm font-bold text-foreground truncate">{col}</p>
-                              <p className="text-[10px] text-muted-foreground">
-                                {colInStockCount}/{activeSzs.length} sizes available
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleSetColorAllStock(col, true)}
-                              className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 transition-colors cursor-pointer"
-                            >
-                              All In Stock
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSetColorAllStock(col, false)}
-                              className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
-                            >
-                              All Stock Out
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                          {activeSzs.map((sz) => {
-                            const entry = variantStockMap[getVariantKey(col, sz)] || { stock: 10, in_stock: true };
-                            const isAvail = entry.in_stock && entry.stock > 0;
-
-                            return (
-                              <div
-                                key={`${col}-${sz}`}
-                                className={cn(
-                                  "rounded-xl border p-2.5 transition-all flex flex-col gap-2",
-                                  isAvail
-                                    ? "bg-background border-emerald-500/35 shadow-2xs"
-                                    : "bg-rose-50/40 dark:bg-rose-950/20 border-rose-300/70 dark:border-rose-900/60"
-                                )}
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span
-                                    className={cn(
-                                      "text-xs font-black uppercase tracking-wide truncate",
-                                      isAvail ? "text-foreground" : "text-rose-600 dark:text-rose-400 line-through"
-                                    )}
-                                  >
-                                    {sz}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleVariantStock(col, sz)}
-                                    className={cn(
-                                      "px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95 shrink-0",
-                                      isAvail
-                                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/25 border border-emerald-500/30"
-                                        : "bg-rose-600 text-white hover:bg-rose-700 shadow-2xs"
-                                    )}
-                                  >
-                                    {isAvail ? 'In Stock' : 'Stock Out'}
-                                  </button>
-                                </div>
-
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[10px] font-semibold text-muted-foreground">Qty:</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    value={entry.stock}
-                                    onChange={(e) => handleVariantQtyChange(col, sz, e.target.value)}
-                                    className={cn(
-                                      "w-full px-2 py-1 rounded-lg border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-brand/40",
-                                      isAvail
-                                        ? "bg-background border-border text-foreground"
-                                        : "bg-background/70 border-rose-200 dark:border-rose-900/60 text-rose-600"
-                                    )}
-                                  />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })()}
 
           {/* Card 5: Description & Story */}
           <div className="bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-xs space-y-3 sm:space-y-4">
