@@ -207,7 +207,9 @@ const useCartStore = create(
                   isOutOfStock = true;
                   unavailabilityReason = `Selected option (${[item.color, item.size].filter(Boolean).join(' / ')}) is no longer available.`;
                 } else {
-                  const variantStock = Number(matchedVariant.stock !== undefined ? matchedVariant.stock : (dbData.current_stock ?? dbData.inventory_stock ?? 999));
+                  const variantStock = matchedVariant.in_stock === false
+                    ? 0
+                    : Number(matchedVariant.stock !== undefined ? matchedVariant.stock : (dbData.current_stock ?? dbData.inventory_stock ?? 999));
                   maxAvailable = Math.max(0, variantStock);
                   if (variantStock <= 0) {
                     isOutOfStock = true;

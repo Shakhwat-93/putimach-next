@@ -7,7 +7,7 @@ import { Heart, ShoppingBag, Zap, Check } from 'lucide-react';
 import { useCartStore } from '../../store/cartStore';
 import { formatPrice } from '../../lib/utils';
 import { trackAddToCart } from '../../lib/tracking';
-import { normalizeProduct, isProductInStock } from '../../lib/productMedia';
+import { normalizeProduct, isProductInStock, getFirstAvailableVariant } from '../../lib/productMedia';
 import { ProductImage } from './ProductImage';
 
 export function ProductCard({ product: rawProduct, index = 0 }: { product: any; index?: number }) {
@@ -33,8 +33,11 @@ export function ProductCard({ product: rawProduct, index = 0 }: { product: any; 
     e.stopPropagation();
     if (!inStock || adding) return;
     setAdding(true);
-    addItem(product, product.sizes?.[0] || 'Free Size', product.colors?.[0] || 'Default', 1, e);
-    trackAddToCart(product, 1, product.sizes?.[0] || 'Free Size', product.colors?.[0] || 'Default');
+    const firstAvail = getFirstAvailableVariant(product);
+    const chosenSize = firstAvail.size || product.sizes?.[0] || 'Free Size';
+    const chosenColor = firstAvail.color || product.colors?.[0] || 'Default';
+    addItem(product, chosenSize, chosenColor, 1, e);
+    trackAddToCart(product, 1, chosenSize, chosenColor);
     setTimeout(() => {
       setAdding(false);
     }, 700);
@@ -44,8 +47,11 @@ export function ProductCard({ product: rawProduct, index = 0 }: { product: any; 
     e.preventDefault();
     e.stopPropagation();
     if (!inStock) return;
-    addItem(product, product.sizes?.[0] || 'Free Size', product.colors?.[0] || 'Default', 1);
-    trackAddToCart(product, 1, product.sizes?.[0] || 'Free Size', product.colors?.[0] || 'Default');
+    const firstAvail = getFirstAvailableVariant(product);
+    const chosenSize = firstAvail.size || product.sizes?.[0] || 'Free Size';
+    const chosenColor = firstAvail.color || product.colors?.[0] || 'Default';
+    addItem(product, chosenSize, chosenColor, 1);
+    trackAddToCart(product, 1, chosenSize, chosenColor);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }

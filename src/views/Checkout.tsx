@@ -1032,8 +1032,9 @@ export default function Checkout() {
             return sMatch && cMatch;
           });
 
-          if (matchedVariant && (Number(matchedVariant.stock) || 0) < orderQty) {
-            const available = Math.max(0, Number(matchedVariant.stock) || 0);
+          const matchedStock = matchedVariant ? (matchedVariant.in_stock === false ? 0 : (Number(matchedVariant.stock) || 0)) : null;
+          if (matchedVariant && matchedStock !== null && matchedStock < orderQty) {
+            const available = Math.max(0, matchedStock);
             setError('');
             setStockErrorModal({
               isOpen: true,
@@ -1256,7 +1257,7 @@ export default function Checkout() {
                 const colorMatch = !v.color || String(v.color).trim().toLowerCase() === String(item.color || '').trim().toLowerCase();
                 if (sizeMatch && colorMatch) {
                   const newQty = Math.max(0, (Number(v.stock) || 0) - item.quantity);
-                  return { ...v, stock: newQty };
+                  return { ...v, stock: newQty, in_stock: newQty > 0 };
                 }
                 return v;
               });
